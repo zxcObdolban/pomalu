@@ -1,0 +1,17 @@
+{
+  "name": "pomalu",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite --host 0.0.0.0 --port 43123",
+    "build": "vite build",
+    "preview": "vite preview --host 0.0.0.0 --port 43123",
+    "test": "node --test test/*.test.js",
+    "icons": "python3 scripts/make-icons.py"
+  },
+  "devDependencies": {
+    "vite": "^6.3.5",
+    "vite-plugin-pwa": "^1.0.0"
+  }
+}
