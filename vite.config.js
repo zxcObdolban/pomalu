@@ -4,6 +4,7 @@ import { VitePWA } from 'vite-plugin-pwa';
 const background = '#0c0d11';
 
 export default defineConfig({
+  base: '/pomalu/',
   server: { host: '0.0.0.0', port: 43123, strictPort: true },
   preview: { host: '0.0.0.0', port: 43123, strictPort: true },
   plugins: [
@@ -23,9 +24,9 @@ export default defineConfig({
         description: 'Таймер учебных сессий, цель на день и серия.',
         lang: 'ru',
         dir: 'ltr',
-        id: '/',
-        start_url: '/',
-        scope: '/',
+        id: '/pomalu/',
+        start_url: '/pomalu/',
+        scope: '/pomalu/',
         display: 'standalone',
         background_color: background,
         theme_color: background,
@@ -38,7 +39,7 @@ export default defineConfig({
       },
       workbox: {
         globPatterns: ['**/*.{js,css,html,svg,png,ico,webmanifest}'],
-        navigateFallback: '/index.html',
+        navigateFallback: 'index.html',
         cleanupOutdatedCaches: true,
         clientsClaim: true,
         skipWaiting: true,

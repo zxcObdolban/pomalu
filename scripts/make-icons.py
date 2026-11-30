@@ -86,7 +86,7 @@ def splash_links():
             if key in seen:
                 continue
             seen.add(key)
-            href = f"/splash/{w}x{h}.png"
+            href = f"%BASE_URL%splash/{w}x{h}.png"
             media = (
                 f"(device-width: {css_w}px) and (device-height: {css_h}px) "
                 f"and (-webkit-device-pixel-ratio: {ratio}) and (orientation: {orientation})"
