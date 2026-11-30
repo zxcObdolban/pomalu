@@ -10,10 +10,10 @@ ROOT = Path(__file__).resolve().parents[1]
 PUBLIC = ROOT / "public"
 INDEX = ROOT / "index.html"
 
-BG = (12, 13, 17)
-ICON_BG = (20, 18, 14)
-ACCENT = (232, 165, 75, 255)
-TRACK = (54, 48, 40, 255)
+BG = (43, 39, 35)
+ICON_BG = (53, 48, 43)
+ACCENT = (201, 163, 106, 255)
+TRACK = (90, 80, 68, 255)
 
 # CSS points, pixel ratio. Portrait image is points × ratio.
 DEVICES = [
