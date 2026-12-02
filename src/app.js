@@ -9,6 +9,14 @@ import {
   moscowDateTime,
   parseBackup,
 } from './logic.js';
+import {
+  loadPlan,
+  loadPlanDone,
+  mergePlan,
+  normalizePlan,
+  parsePlanText,
+  planFromHash,
+} from './plan.js';
 import { exportPayload, freshState, loadState, saveState } from './store.js';
 import { clockParts, renderBanner, renderMain, renderOverlay, renderTabs } from './views.js';
 
@@ -20,6 +28,8 @@ export function createApp(root) {
     tab: 'today',
     ...loaded,
     overlay: null,
+    planPast: false,
+    planAllExams: false,
   };
 
   let tick = 0;
@@ -27,6 +37,7 @@ export function createApp(root) {
   let wakeLock = null;
   let paintedTab = null;
   let standalone = false;
+  let lastPlanFetch = 0;
 
   function now() {
     return new Date();
@@ -155,6 +166,110 @@ export function createApp(root) {
     return true;
   }
 
+
+  /* ---------- план ---------- */
+
+  function addPlanSubjects(incoming) {
+    const names = new Set();
+    for (const block of incoming.blocks || []) names.add(block.subject);
+    const list = state.settings.subjects;
+    const other = list.indexOf('Другое');
+    for (const name of names) {
+      if (list.includes(name) || list.length >= 24) continue;
+      if (other >= 0) list.splice(list.indexOf('Другое'), 0, name);
+      else list.push(name);
+    }
+  }
+
+  /** Merge a plan into local data. Returns true when something changed. */
+  function applyPlan(incoming, source) {
+    const before = JSON.stringify([state.plan, state.settings.subjects]);
+    state.plan = mergePlan(state.plan, state.planDone, incoming, source);
+    addPlanSubjects(incoming);
+    const changed = before !== JSON.stringify([state.plan, state.settings.subjects]);
+    if (changed) persist();
+    return changed;
+  }
+
+  async function syncSitePlan({ manual = false } = {}) {
+    if (!manual && Date.now() - lastPlanFetch < 60000) return;
+    lastPlanFetch = Date.now();
+    try {
+      const url = `${import.meta.env.BASE_URL}plan.json?t=${Date.now()}`;
+      const res = await fetch(url, { cache: 'no-store' });
+      if (!res.ok) throw new Error('http');
+      const incoming = normalizePlan(JSON.parse(await res.text()));
+      const changed = applyPlan(incoming, 'site');
+      if (changed) {
+        if (!state.overlay) paint();
+        toast('План обновился');
+      } else if (manual) toast('План уже свежий');
+    } catch {
+      if (manual) toast('Не получилось загрузить план с сайта');
+    }
+  }
+
+  function importPlanText(value, source) {
+    try {
+      const incoming = parsePlanText(value);
+      const changed = applyPlan(incoming, source);
+      const n = incoming.blocks ? incoming.blocks.length : 0;
+      const e = incoming.exams ? incoming.exams.length : 0;
+      toast(changed ? `План загружен: блоков ${n}, дат ${e}` : 'В плане ничего не изменилось');
+      return true;
+    } catch (error) {
+      toast(error?.message === 'version' ? 'План из другой версии' : 'План не подошёл');
+      return false;
+    }
+  }
+
+  function importPlanFromHash() {
+    const hash = window.location.hash;
+    if (!hash.startsWith('#plan=')) return;
+    try {
+      history.replaceState(null, '', window.location.pathname + window.location.search);
+    } catch { /* не страшно */ }
+    try {
+      const json = planFromHash(hash);
+      if (json) {
+        importPlanText(json, 'import');
+        state.tab = 'plan';
+      }
+    } catch {
+      toast('Ссылка с планом не подошла');
+    }
+  }
+
+  function togglePlanBlock(id) {
+    const block = state.plan.blocks.find((b) => b.id === id);
+    if (!block) return;
+    const sessionId = `plan:${id}`.slice(0, 80);
+    if (state.planDone[id]) {
+      delete state.planDone[id];
+      state.sessions = state.sessions.filter((s) => s.id !== sessionId);
+      persist();
+      toast('Отметку снял');
+      paint();
+      return;
+    }
+    const today = moscowDate(now());
+    state.planDone[id] = today;
+    const seconds = block.minutes * 60;
+    const session = makeSession({
+      subject: block.subject,
+      note: block.task,
+      seconds,
+      startedAt: Date.now() - seconds * 1000,
+      endedAt: Date.now(),
+      date: today,
+      source: 'manual',
+    });
+    session.id = sessionId;
+    state.sessions = state.sessions.filter((s) => s.id !== sessionId);
+    record(session);
+    paint();
+  }
+
   function startTimer() {
     if (state.timer) return;
     primeAudio();
@@ -252,6 +367,10 @@ export function createApp(root) {
   function applyImport(backup) {
     state.settings = backup.settings;
     state.sessions = backup.sessions;
+    if (backup.plan) {
+      state.plan = backup.plan;
+      state.planDone = backup.planDone;
+    }
     state.timer = null;
     state.draftSubject = backup.settings.subjects[0];
     state.draftNote = '';
@@ -267,6 +386,8 @@ export function createApp(root) {
     const fresh = freshState();
     state.settings = fresh.settings;
     state.sessions = [];
+    state.plan = fresh.plan;
+    state.planDone = {};
     state.timer = null;
     state.draftSubject = fresh.draftSubject;
     state.draftNote = '';
@@ -284,6 +405,8 @@ export function createApp(root) {
       try {
         const data = JSON.parse(String(reader.result || ''));
         const backup = parseBackup(data);
+        backup.plan = data.plan ? loadPlan(data.plan) : null;
+        backup.planDone = data.plan ? loadPlanDone(data.planDone) : null;
         state.overlay = { type: 'import', backup };
         paint();
       } catch (error) {
@@ -437,6 +560,46 @@ export function createApp(root) {
       paint();
       return;
     }
+    if (action === 'plan-toggle') return togglePlanBlock(el.dataset.id);
+    if (action === 'plan-past') {
+      state.planPast = !state.planPast;
+      paint();
+      return;
+    }
+    if (action === 'plan-exams') {
+      state.planAllExams = !state.planAllExams;
+      paint();
+      return;
+    }
+    if (action === 'plan-sync') return syncSitePlan({ manual: true });
+    if (action === 'open-plan-import') {
+      state.overlay = { type: 'plan-import', text: '' };
+      paint();
+      document.getElementById('plan-text')?.focus();
+      return;
+    }
+    if (action === 'confirm-plan-import' && state.overlay?.type === 'plan-import') {
+      const value = document.getElementById('plan-text')?.value ?? state.overlay.text ?? '';
+      if (importPlanText(value, 'import')) {
+        state.overlay = null;
+        state.tab = 'plan';
+        paint();
+      }
+      return;
+    }
+    if (action === 'ask-clear-plan') {
+      state.overlay = { type: 'clear-plan' };
+      paint();
+      return;
+    }
+    if (action === 'confirm-clear-plan') {
+      state.plan = { title: '', blocks: [], exams: [] };
+      state.overlay = null;
+      persist();
+      toast('План убран');
+      paint();
+      return;
+    }
     if (action === 'export') return downloadExport();
     if (action === 'pick-import') {
       const input = document.getElementById('import-file');
@@ -466,6 +629,10 @@ export function createApp(root) {
       const index = Number(el.dataset.index);
       state.settings.subjects[index] = el.value.slice(0, 40);
       persist();
+      return;
+    }
+    if (el.id === 'plan-text' && state.overlay?.type === 'plan-import') {
+      state.overlay.text = el.value;
       return;
     }
     if (state.overlay?.type !== 'manual') return;
@@ -508,6 +675,7 @@ export function createApp(root) {
 
   function onVisibility() {
     if (document.visibilityState !== 'visible') return;
+    syncSitePlan();
     if (maybeComplete()) return;
     syncClock();
     if (state.timer?.runningSince) acquireWake();
@@ -541,8 +709,16 @@ export function createApp(root) {
       state.timer = next.timer;
       state.draftSubject = next.draftSubject;
       state.draftNote = next.draftNote;
+      state.plan = next.plan;
+      state.planDone = next.planDone;
       paint();
     });
+    importPlanFromHash();
+    window.addEventListener('hashchange', () => {
+      importPlanFromHash();
+      paint();
+    });
+    syncSitePlan();
     if (maybeComplete()) return;
     paint();
     if (state.timer?.runningSince) acquireWake();

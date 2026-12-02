@@ -6,6 +6,7 @@ import {
   daySeconds,
   elapsedSeconds,
   formatClock,
+  formatDayHeading,
   formatMinutes,
   formatMoscowClock,
   formatRange,
@@ -23,7 +24,15 @@ import {
   weekdayName,
   moscowDate,
 } from './logic.js';
+import {
+  countdownLabel,
+  daysBetween,
+  groupByDate,
+  planProgress,
+  upcomingExams,
+} from './plan.js';
 
+const MONTHS_SHORT = ['янв', 'фев', 'мар', 'апр', 'мая', 'июн', 'июл', 'авг', 'сен', 'окт', 'ноя', 'дек'];
 const WEEKDAYS = ['пн', 'вт', 'ср', 'чт', 'пт', 'сб', 'вс'];
 
 function esc(value) {
@@ -40,6 +49,8 @@ function icon(name) {
   const paths = {
     today: '<circle cx="12" cy="12" r="7.25"/><path d="M12 8.5V12l2.4 1.6"/>',
     history: '<path d="M5 6.5h14M7 4.5v2M17 4.5v2M6 9.5h12v9.2a1.3 1.3 0 0 1-1.3 1.3H7.3A1.3 1.3 0 0 1 6 18.7V9.5z"/><path d="M9 13h2.2M12.8 13H15M9 16h2.2"/>',
+    plan: '<path d="M10 7h9M10 12h9M10 17h9"/><path d="M4.6 7l1.1 1.1L7.6 6M4.6 12l1.1 1.1L7.6 11M4.6 17l1.1 1.1L7.6 16"/>',
+    check: '<path d="M6 12.5l4 4 8-9"/>',
     stats: '<path d="M5 19V11M10 19V7M15 19v-5M20 19V5"/>',
     settings: '<path d="M4 8h10M18 8h2M4 16h2M10 16h10"/><circle cx="16" cy="8" r="2.2"/><circle cx="8" cy="16" r="2.2"/>',
     trash: '<path d="M5 7.5h14M9.5 7.5V5.8h5V7.5M8.2 7.5l.7 11h6.2l.7-11"/>',
@@ -163,12 +174,142 @@ function renderToday(state, now) {
       <div class="actions">${actions}</div>
       ${extra}
     </section>
+    ${renderPlanPeek(state, today)}
     ${todayItems.length ? `
       <section class="today-list">
         <h2 class="day-head">Уже сегодня <span>${esc(formatMinutes(daySeconds(state.sessions, today)))}</span></h2>
         ${sessionRows(todayItems)}
       </section>
     ` : ''}
+  `;
+}
+
+
+function renderPlanPeek(state, today) {
+  const plan = state.plan;
+  const blocks = plan.blocks.filter((b) => b.date === today);
+  const exam = upcomingExams(plan.exams, today)[0];
+  if (!blocks.length && !exam) return '';
+  const done = blocks.filter((b) => state.planDone[b.id]).length;
+  const minutes = blocks.filter((b) => !state.planDone[b.id]).reduce((s, b) => s + b.minutes, 0);
+  const first = blocks.length
+    ? (done === blocks.length
+      ? `По плану на сегодня всё: ${done} из ${blocks.length}`
+      : `По плану сегодня: ${done} из ${blocks.length}, осталось ${minutes} мин`)
+    : 'На сегодня по плану ничего';
+  const second = exam
+    ? `${exam.kind === 'зачёт' ? 'Зачёт' : 'Экзамен'} ${exam.subject}: ${countdownLabel(daysBetween(today, exam.date))}`
+    : '';
+  return `
+    <button type="button" class="plan-peek" data-action="go" data-tab="plan">
+      <span class="plan-peek-main">
+        <span class="plan-peek-title">${esc(first)}</span>
+        ${second ? `<span class="plan-peek-sub">${esc(second)}</span>` : ''}
+      </span>
+      <span class="plan-peek-go" aria-hidden="true">›</span>
+    </button>
+  `;
+}
+
+function planBlock(state, block, today, withDate) {
+  const isDone = Boolean(state.planDone[block.id]);
+  const when = [withDate ? dayMonth(block.date) : '', block.time].filter(Boolean).join(' ');
+  return `
+    <article class="blk${isDone ? ' done' : ''}">
+      <button type="button" class="check${isDone ? ' on' : ''}" data-action="plan-toggle" data-id="${esc(block.id)}"
+        role="checkbox" aria-checked="${isDone}" aria-label="${isDone ? 'Снять отметку' : 'Отметить сделанным'}: ${esc(block.subject)}">
+        ${icon('check')}
+      </button>
+      <div class="blk-main">
+        <div class="blk-top">
+          <h3>${when ? `<span class="blk-time">${esc(when)}</span>` : ''}${esc(block.subject)}</h3>
+          <span>${block.minutes} мин</span>
+        </div>
+        ${block.task ? `<p class="blk-task">${esc(block.task)}</p>` : ''}
+      </div>
+    </article>
+  `;
+}
+
+function planDay(state, group, today, onlyOpen) {
+  const items = onlyOpen ? group.items.filter((b) => !state.planDone[b.id]) : group.items;
+  if (!items.length) return '';
+  const isToday = group.date === today;
+  const diff = daysBetween(today, group.date);
+  const heading = isToday ? 'Сегодня' : diff === 1 ? 'Завтра' : formatDayHeading(group.date, today);
+  const sub = isToday ? dayMonth(group.date) : diff === 1 ? formatDayHeading(group.date, today) : '';
+  const total = group.items.reduce((s, b) => s + b.minutes, 0);
+  const done = group.items.filter((b) => state.planDone[b.id]).length;
+  return `
+    <section class="plan-day${isToday ? ' today' : ''}">
+      <h2 class="plan-day-head">
+        <span>${esc(heading)}${sub ? ` <small>${esc(sub)}</small>` : ''}</span>
+        <span class="plan-day-meta">${done}/${group.items.length} · ${total} мин</span>
+      </h2>
+      ${items.map((b) => planBlock(state, b, today, false)).join('')}
+    </section>
+  `;
+}
+
+function renderPlan(state, now) {
+  const today = moscowDate(now);
+  const plan = state.plan;
+  if (!plan.blocks.length && !plan.exams.length) {
+    return `
+      <h1 class="screen-title">План</h1>
+      <p class="empty">Плана пока нет. Он появится сам, когда его опубликуют, или его можно загрузить в настройках.</p>
+      <div class="actions"><button type="button" class="btn ghost" data-action="open-plan-import">Загрузить план</button></div>
+    `;
+  }
+  const exams = upcomingExams(plan.exams, today);
+  const groups = groupByDate(plan.blocks);
+  const past = groups.filter((g) => g.date < today);
+  const upcoming = groups.filter((g) => g.date >= today);
+  const overdue = past.filter((g) => g.items.some((b) => !state.planDone[b.id]));
+  const progress = planProgress(plan.blocks, state.planDone);
+  const shownExams = state.planAllExams ? exams : exams.slice(0, 4);
+  const examHtml = exams.length ? `
+    <p class="section-label">Ближайшие даты</p>
+    <section class="exams">
+      ${shownExams.map((e) => {
+        const days = daysBetween(today, e.date);
+        return `
+          <div class="exam${days <= 3 ? ' soon' : ''}">
+            <p class="exam-date">${Number(e.date.slice(8, 10))} ${esc(MONTHS_SHORT[Number(e.date.slice(5, 7)) - 1])}</p>
+            <div class="exam-main">
+              <p class="exam-name">${esc(e.subject)}</p>
+              <p class="exam-kind">${esc(e.kind)}</p>
+            </div>
+            <p class="exam-left">${esc(countdownLabel(days))}</p>
+          </div>
+        `;
+      }).join('')}
+      ${exams.length > 4 ? `<button type="button" class="text-btn" data-action="plan-exams">${state.planAllExams ? 'Свернуть' : `Показать все (${exams.length})`}</button>` : ''}
+    </section>
+  ` : '';
+  const pastHtml = state.planPast
+    ? `<p class="section-label">Прошедшие дни</p>${past.map((g) => planDay(state, g, today, false)).join('')}`
+    : (overdue.length
+      ? `<p class="section-label">Не успел</p>${overdue.map((g) => planDay(state, g, today, true)).join('')}`
+      : '');
+  const pastToggle = past.length
+    ? `<button type="button" class="text-btn" data-action="plan-past">${state.planPast ? 'Скрыть прошедшие дни' : `Показать прошедшие дни (${past.length})`}</button>`
+    : '';
+  const hasToday = upcoming.some((g) => g.date === today);
+  return `
+    <h1 class="screen-title">План</h1>
+    ${plan.title ? `<p class="plan-title">${esc(plan.title)}</p>` : ''}
+    <section class="plan-progress" aria-label="Прогресс плана">
+      <p><b>${progress.done}</b> из ${progress.total} блоков <span>· ${progress.minutesDone} из ${progress.minutesTotal} мин</span></p>
+      <div class="bar-track"><div class="bar-fill" style="width:${progress.total ? Math.round((progress.done / progress.total) * 100) : 0}%"></div></div>
+    </section>
+    ${examHtml}
+    ${pastHtml}
+    ${upcoming.length ? '<p class="section-label">По дням</p>' : ''}
+    ${!hasToday && upcoming.length ? '<p class="plan-note">На сегодня блоков нет.</p>' : ''}
+    ${upcoming.map((g) => planDay(state, g, today, false)).join('')}
+    ${!upcoming.length ? '<p class="empty tight">Впереди блоков нет.</p>' : ''}
+    ${pastToggle}
   `;
 }
 
@@ -309,6 +450,13 @@ function renderSettings(state, now, standalone) {
       <ul class="subject-list">${subjects}</ul>
       <button type="button" class="add-btn" data-action="add-subject">Добавить предмет</button>
     </section>
+    <p class="section-label">План</p>
+    <section class="set-card links">
+      <button type="button" class="set-link" data-action="open-plan-import">Загрузить план (JSON или CSV)</button>
+      <button type="button" class="set-link" data-action="plan-sync">Обновить план с сайта</button>
+      <button type="button" class="set-link danger" data-action="ask-clear-plan">Убрать план</button>
+    </section>
+    <p class="fine">${state.plan.blocks.length ? `Сейчас в плане ${state.plan.blocks.length} ${plural(state.plan.blocks.length, 'блок', 'блока', 'блоков')} и ${state.plan.exams.length} ${plural(state.plan.exams.length, 'дата', 'даты', 'дат')}. Отметки «сделано» новый план не трогает.` : 'План подтягивается с сайта сам. Отметки «сделано» он не трогает.'}</p>
     <p class="section-label">Данные</p>
     <section class="set-card links">
       <button type="button" class="set-link" data-action="export">Скачать JSON</button>
@@ -320,6 +468,7 @@ function renderSettings(state, now, standalone) {
 }
 
 export function renderMain(state, now, standalone) {
+  if (state.tab === 'plan') return renderPlan(state, now);
   if (state.tab === 'history') return renderHistory(state, now);
   if (state.tab === 'stats') return renderStats(state, now);
   if (state.tab === 'settings') return renderSettings(state, now, standalone);
@@ -329,6 +478,7 @@ export function renderMain(state, now, standalone) {
 export function renderTabs(tab) {
   const items = [
     ['today', 'Сегодня', 'today'],
+    ['plan', 'План', 'plan'],
     ['history', 'История', 'history'],
     ['stats', 'Статистика', 'stats'],
     ['settings', 'Настройки', 'settings'],
@@ -404,6 +554,29 @@ export function renderOverlay(state, now) {
         </div>
       </div>
     `;
+  }
+  if (overlay.type === 'plan-import') {
+    return `
+      <div class="backdrop" data-action="close-overlay">
+        <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="sheet-title">
+          <div class="grab"></div>
+          <h2 id="sheet-title">Загрузить план</h2>
+          <p class="sheet-copy">Вставь JSON или CSV. Отметки «сделано» и твои сессии не пропадут.</p>
+          <textarea id="plan-text" class="plan-text" rows="8" spellcheck="false" autocomplete="off" autocapitalize="off"
+            placeholder='{"version":1,"blocks":[…]}'>${esc(overlay.text || '')}</textarea>
+          <div class="sheet-actions stack">
+            <button type="button" class="btn primary" data-action="confirm-plan-import">Загрузить</button>
+            <button type="button" class="btn ghost" data-action="close-overlay">Отмена</button>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+  if (overlay.type === 'clear-plan') {
+    return sheet('Убрать план', '<p class="sheet-copy">Блоки и даты пропадут с телефона. Сессии останутся. Если план лежит на сайте, он подтянется снова.</p>', `
+      <button type="button" class="btn danger-fill" data-action="confirm-clear-plan">Убрать</button>
+      <button type="button" class="btn ghost" data-action="close-overlay">Отмена</button>
+    `);
   }
   if (overlay.type === 'delete') {
     const session = state.sessions.find((item) => item.id === overlay.id);

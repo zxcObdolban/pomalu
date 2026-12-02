@@ -1,3 +1,4 @@
+import { emptyPlan, loadPlan, loadPlanDone } from './plan.js';
 import { defaultSettings, normalizeSession, normalizeSettings, normalizeTimer } from './logic.js';
 
 const KEY = 'pomalu.v1';
@@ -21,6 +22,8 @@ export function loadState() {
     timer: normalizeTimer(raw.timer),
     draftSubject,
     draftNote: typeof raw.draftNote === 'string' ? raw.draftNote.slice(0, 140) : '',
+    plan: loadPlan(raw.plan),
+    planDone: loadPlanDone(raw.planDone),
   };
 }
 
@@ -32,6 +35,8 @@ export function freshState() {
     timer: null,
     draftSubject: settings.subjects[0],
     draftNote: '',
+    plan: emptyPlan(),
+    planDone: {},
   };
 }
 
@@ -43,6 +48,8 @@ export function saveState(state) {
     timer: state.timer,
     draftSubject: state.draftSubject,
     draftNote: state.draftNote,
+    plan: state.plan,
+    planDone: state.planDone,
   };
   localStorage.setItem(KEY, JSON.stringify(payload));
 }
@@ -54,5 +61,7 @@ export function exportPayload(state, exportedAt = new Date().toISOString()) {
     exportedAt,
     settings: state.settings,
     sessions: state.sessions,
+    plan: state.plan,
+    planDone: state.planDone,
   };
 }
