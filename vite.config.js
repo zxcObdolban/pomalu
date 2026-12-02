@@ -38,7 +38,7 @@ export default defineConfig({
         ],
       },
       workbox: {
-        cacheId: 'pomalu-v4',
+        cacheId: 'pomalu-v5',
         globPatterns: ['**/*.{js,css,html,svg,png,ico,webmanifest,woff,woff2}'],
         navigateFallback: 'index.html',
         cleanupOutdatedCaches: true,

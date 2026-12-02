@@ -39,12 +39,13 @@ export function normalizeKind(value) {
   if (!raw) return 'экзамен';
   if (raw.startsWith('зач') || raw === 'credit' || raw === 'test') return 'зачёт';
   if (raw.startsWith('экз') || raw === 'exam') return 'экзамен';
+  if (raw.startsWith('колл')) return 'коллоквиум';
   return text(value, 24).toLowerCase();
 }
 
 export function isExamKind(value) {
   const raw = text(value, 24).toLowerCase().replace(/ё/g, 'е');
-  return raw.startsWith('зач') || raw.startsWith('экз') || raw === 'exam' || raw === 'credit' || raw === 'test';
+  return raw.startsWith('зач') || raw.startsWith('экз') || raw.startsWith('колл') || raw === 'exam' || raw === 'credit' || raw === 'test';
 }
 
 export function normalizeBlock(input, src = 'import') {

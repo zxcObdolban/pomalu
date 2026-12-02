@@ -198,7 +198,7 @@ function renderPlanPeek(state, today) {
       : `По плану сегодня: ${done} из ${blocks.length}, осталось ${minutes} мин`)
     : 'На сегодня по плану ничего';
   const second = exam
-    ? `${exam.kind === 'зачёт' ? 'Зачёт' : 'Экзамен'} ${exam.subject}: ${countdownLabel(daysBetween(today, exam.date))}`
+    ? `${(exam.kind || 'экзамен').charAt(0).toUpperCase() + (exam.kind || 'экзамен').slice(1)} ${exam.subject}: ${countdownLabel(daysBetween(today, exam.date))}`
     : '';
   return `
     <button type="button" class="plan-peek" data-action="go" data-tab="plan">
